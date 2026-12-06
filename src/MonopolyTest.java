@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.LinkedList;
+import java.util.Queue;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
@@ -346,4 +348,352 @@ public class MonopolyTest {
                 () -> new Deck(Card.DeckType.CHANCE,
                         cards, new Random(2430), false));
     }
+    
+
+    // ---------------- TURN ENGINE TESTS ----------------
+
+    @Test
+    public void testNormalTurnMovement() {
+        Player player = new Player();
+
+        ScriptedDice dice = new ScriptedDice(
+            new Dice.Roll(2, 3)
+        );
+
+        TurnEngine engine = createEngine(
+            player, dice, JailStrategy.A_IMMEDIATE
+        );
+
+        int position = engine.takeTurn();
+
+        assertEquals(5, position);
+        assertEquals(1, engine.getDiceRolls());
+        assertFalse(player.isJailed());
+    }
+
+    @Test
+    public void testDoublesGrantAnotherRoll() {
+        Player player = new Player();
+
+        ScriptedDice dice = new ScriptedDice(
+            new Dice.Roll(1, 1),
+            new Dice.Roll(2, 3)
+        );
+
+        TurnEngine engine = createEngine(
+            player, dice, JailStrategy.A_IMMEDIATE
+        );
+
+        int position = engine.takeTurn();
+
+        assertEquals(7, position);
+        assertEquals(2, engine.getDiceRolls());
+        assertFalse(player.isJailed());
+    }
+
+    @Test
+    public void testThirdConsecutiveDoubleSendsPlayerToJail() {
+        Player player = new Player();
+
+        ScriptedDice dice = new ScriptedDice(
+            new Dice.Roll(1, 1),
+            new Dice.Roll(2, 2),
+            new Dice.Roll(3, 3)
+        );
+
+        TurnEngine engine = createEngine(
+            player, dice, JailStrategy.A_IMMEDIATE
+        );
+
+        int position = engine.takeTurn();
+
+        assertEquals(Board.JAIL, position);
+        assertTrue(player.isJailed());
+        assertEquals(3, engine.getDiceRolls());
+    }
+
+    @Test
+    public void testJailStrategyAReleasesPlayerImmediately() {
+        Player player = new Player();
+        player.sendToJail();
+
+        ScriptedDice dice = new ScriptedDice(
+            new Dice.Roll(1, 2)
+        );
+
+        TurnEngine engine = createEngine(
+            player, dice, JailStrategy.A_IMMEDIATE
+        );
+
+        int position = engine.takeTurn();
+
+        assertEquals(13, position);
+        assertFalse(player.isJailed());
+        assertEquals(1, engine.getDiceRolls());
+    }
+
+    @Test
+    public void testJailStrategyBRequiresThreeFailedAttempts() {
+        Player player = new Player();
+        player.sendToJail();
+
+        ScriptedDice dice = new ScriptedDice(
+            new Dice.Roll(1, 2),
+            new Dice.Roll(2, 3),
+            new Dice.Roll(3, 4),
+            new Dice.Roll(1, 2)
+        );
+
+        TurnEngine engine = createEngine(
+            player, dice, JailStrategy.B_TRY_DOUBLES
+        );
+
+        // First failed attempt
+        assertEquals(Board.JAIL, engine.takeTurn());
+        assertEquals(1, player.getFailedJailAttempts());
+
+        // Second failed attempt
+        assertEquals(Board.JAIL, engine.takeTurn());
+        assertEquals(2, player.getFailedJailAttempts());
+
+        // Third failed attempt
+        assertEquals(Board.JAIL, engine.takeTurn());
+        assertEquals(3, player.getFailedJailAttempts());
+
+        // Fourth turn: automatic release and normal movement
+        assertEquals(13, engine.takeTurn());
+
+        assertFalse(player.isJailed());
+        assertEquals(0, player.getFailedJailAttempts());
+        assertEquals(4, engine.getDiceRolls());
+    }
+
+    // ---------------- TEST HELPERS ----------------
+
+    private TurnEngine createEngine(
+            Player player,
+            Dice dice,
+            JailStrategy strategy) {
+
+        Random random = new Random(1);
+
+        Deck chance = new Deck(
+            Card.DeckType.CHANCE,
+            Arrays.asList(new Card(
+                Card.DeckType.CHANCE,
+                "Test card",
+                Card.Action.NONE
+            )),
+            random,
+            false
+        );
+
+        Deck chest = new Deck(
+            Card.DeckType.COMMUNITY_CHEST,
+            Arrays.asList(new Card(
+                Card.DeckType.COMMUNITY_CHEST,
+                "Test card",
+                Card.Action.NONE
+            )),
+            random,
+            false
+        );
+
+        return new TurnEngine(
+            new Board(),
+            player,
+            chance,
+            chest,
+            dice,
+            strategy
+        );
+    }
+
+    // Provides predictable dice rolls for testing
+    private static class ScriptedDice extends Dice {
+
+        private final Queue<Dice.Roll> rolls;
+
+        public ScriptedDice(Dice.Roll... scriptedRolls) {
+            super(new Random(1));
+            rolls = new LinkedList<>(
+                Arrays.asList(scriptedRolls)
+            );
+        }
+
+        @Override
+        public Dice.Roll roll() {
+            if (rolls.isEmpty()) {
+                throw new IllegalStateException(
+                    "No scripted dice rolls remaining"
+                );
+            }
+
+            return rolls.remove();
+        }
+    }
+    
+
+    // ---------------- CARD EFFECT TESTS ----------------
+
+    @Test
+    public void testChanceCardAdvancesToBoardwalk() {
+        Player player = new Player();
+
+        Deck chance = createTestDeck(
+            Card.DeckType.CHANCE,
+            Card.Action.ADVANCE_TO_BOARDWALK
+        );
+
+        Deck chest = createTestDeck(
+            Card.DeckType.COMMUNITY_CHEST,
+            Card.Action.NONE
+        );
+
+        ScriptedDice dice = new ScriptedDice(
+            new Dice.Roll(3, 4)
+        );
+
+        TurnEngine engine = createEngine(
+            player, dice, JailStrategy.A_IMMEDIATE,
+            chance, chest
+        );
+
+        assertEquals(39, engine.takeTurn());
+    }
+	
+
+	@Test
+	public void testCommunityChestCardAdvancesToGo() {
+	    Player player = new Player();
+	    player.moveTo(39);
+	
+	    Deck chance = createTestDeck(
+	        Card.DeckType.CHANCE, Card.Action.NONE
+	    );
+	
+	    Deck chest = createTestDeck(
+	        Card.DeckType.COMMUNITY_CHEST,
+	        Card.Action.ADVANCE_TO_GO
+	    );
+	
+	    ScriptedDice dice = new ScriptedDice(
+	        new Dice.Roll(1, 2)
+	    );
+	
+	    TurnEngine engine = createEngine(
+	        player, dice, JailStrategy.A_IMMEDIATE,
+	        chance, chest
+	    );
+	
+	    assertEquals(Board.GO, engine.takeTurn());
+	    assertEquals(0, player.getPosition());
+	}
+
+    @Test
+    public void testLandingOnGoToJailSendsPlayerToJail() {
+        Player player = new Player();
+        player.moveTo(28);
+
+        ScriptedDice dice = new ScriptedDice(
+            new Dice.Roll(1, 1)
+        );
+
+        TurnEngine engine = createEngine(
+            player, dice, JailStrategy.A_IMMEDIATE
+        );
+
+        assertEquals(Board.JAIL, engine.takeTurn());
+        assertTrue(player.isJailed());
+    }
+
+    @Test
+    public void testBackThreeTriggersAnotherCardEffect() {
+        Player player = new Player();
+        player.moveTo(33);
+
+        Deck chance = createTestDeck(
+            Card.DeckType.CHANCE,
+            Card.Action.BACK_THREE
+        );
+
+        Deck chest = createTestDeck(
+            Card.DeckType.COMMUNITY_CHEST,
+            Card.Action.ADVANCE_TO_GO
+        );
+
+        ScriptedDice dice = new ScriptedDice(
+            new Dice.Roll(1, 2)
+        );
+
+        TurnEngine engine = createEngine(
+            player, dice, JailStrategy.A_IMMEDIATE,
+            chance, chest
+        );
+
+        assertEquals(Board.GO, engine.takeTurn());
+    }
+
+    @Test
+    public void testGetOutOfJailCardIsHeldByPlayer() {
+        Player player = new Player();
+
+        Deck chance = createTestDeck(
+            Card.DeckType.CHANCE,
+            Card.Action.GET_OUT_OF_JAIL_FREE
+        );
+
+        Deck chest = createTestDeck(
+            Card.DeckType.COMMUNITY_CHEST,
+            Card.Action.NONE
+        );
+
+        ScriptedDice dice = new ScriptedDice(
+            new Dice.Roll(3, 4)
+        );
+
+        TurnEngine engine = createEngine(
+            player, dice, JailStrategy.A_IMMEDIATE,
+            chance, chest
+        );
+
+        engine.takeTurn();
+
+        assertTrue(player.hasJailCard());
+        assertEquals(0, chance.getDiscardPileSize());
+    }
+
+    // ---------------- ADDITIONAL TEST HELPERS ----------------
+
+    private Deck createTestDeck(
+            Card.DeckType type, Card.Action action) {
+
+        Random random = new Random(1);
+
+        return new Deck(
+            type,
+            Arrays.asList(new Card(type, "Test card", action)),
+            random,
+            false
+        );
+    }
+
+    private TurnEngine createEngine(
+            Player player,
+            Dice dice,
+            JailStrategy strategy,
+            Deck chance,
+            Deck chest) {
+
+        return new TurnEngine(
+            new Board(),
+            player,
+            chance,
+            chest,
+            dice,
+            strategy
+        );
+    }
+
+
 }
