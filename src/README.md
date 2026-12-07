@@ -1,7 +1,7 @@
 # CS2430-PROJECT4
 # Monopoly Movement Simulation
  
-**Members:** Santiago Valenzuela, Helen Lee, and Ana Hurtado 
+**Members:** Santiago Valenzuela, Helen Le, and Ana Hurtado 
 **Course / section:** CS 2430 — Discrete Structures 
 **Primary language:** Java
 
